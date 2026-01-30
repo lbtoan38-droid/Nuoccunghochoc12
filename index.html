@@ -1,0 +1,949 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thử Thách Hóa Học - Nước Cứng</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- MediaPipe Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <!-- Markdown Parser for AI explanations -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Lexend:wght@400;700&display=swap');
+        
+        :root {
+            --app-bg: #0f172a;
+            --accent: #fbbf24;
+            --ai-color: #a855f7;
+        }
+
+        body {
+            font-family: 'Lexend', sans-serif;
+            background-color: #000;
+            color: white;
+            margin: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden;
+        }
+
+        /* Container chuẩn 16:9 */
+        #app-container {
+            position: relative;
+            aspect-ratio: 16 / 9;
+            width: 100%;
+            max-height: 100vh;
+            background-color: var(--app-bg);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            overflow: hidden;
+            box-shadow: 0 0 50px rgba(0,0,0,0.5);
+        }
+
+        /* Camera View */
+        #video-container {
+            position: relative;
+            height: 100%; 
+            aspect-ratio: 4 / 3;
+            border: 6px solid #334155;
+            border-radius: 24px;
+            overflow: hidden;
+            background: #000;
+            transform: scaleX(-1); /* Hiệu ứng gương */
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+
+        video, canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .answer-card {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            border: 6px solid transparent;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            overflow: hidden;
+            padding: 10px;
+        }
+
+        .answer-card.active {
+            transform: scale(1.02);
+            border-color: var(--accent);
+            box-shadow: 0 0 30px rgba(251, 191, 36, 0.4);
+        }
+
+        .answer-card.correct { background-color: #16a34a !important; border-color: #4ade80 !important; }
+        .answer-card.incorrect { background-color: #dc2626 !important; border-color: #f87171 !important; }
+
+        .selection-fill {
+            height: 100%;
+            background-color: rgba(251, 191, 36, 0.3);
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 0%;
+            transition: width 0.1s linear;
+        }
+
+        .hidden-screen { display: none !important; }
+        
+        #feedback-msg { text-shadow: 0 4px 10px rgba(0,0,0,0.5); }
+        
+        /* Volume control styling */
+        #volume-control {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 100;
+            cursor: pointer;
+            background: rgba(0,0,0,0.5);
+            padding: 10px;
+            border-radius: 50%;
+            transition: background 0.2s;
+        }
+        #volume-control:hover { background: rgba(0,0,0,0.8); }
+
+        /* AI Gradient Text */
+        .text-gradient-ai {
+            background: linear-gradient(to right, #c084fc, #6366f1);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        
+        .btn-ai {
+            background: linear-gradient(135deg, #9333ea 0%, #4f46e5 100%);
+            transition: all 0.3s ease;
+        }
+        .btn-ai:hover {
+            filter: brightness(1.2);
+            transform: scale(1.05);
+        }
+
+        /* Loading Spinner */
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #a855f7;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        /* Markdown Styles for AI Explanation */
+        .markdown-body p { margin-bottom: 0.5em; }
+        .markdown-body strong { color: #fbbf24; }
+
+        /* Chemistry Animations */
+        @keyframes float {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-20px); }
+        }
+        @keyframes spin-slow {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .animate-float { animation: float 6s ease-in-out infinite; }
+        .animate-float-delayed { animation: float 7s ease-in-out 2s infinite; }
+        .animate-spin-slow { animation: spin-slow 20s linear infinite; }
+    </style>
+</head>
+<body>
+
+    <div id="app-container">
+        
+        <!-- AUDIO ASSETS -->
+        <audio id="bg-music" loop crossorigin="anonymous">
+            <source src="https://cdn.pixabay.com/download/audio/2022/03/24/audio_142273e970.mp3?filename=ambient-piano-10674.mp3" type="audio/mp3">
+        </audio>
+        
+        <div id="volume-control" onclick="toggleMute()">
+            <svg id="icon-sound-on" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
+            <svg id="icon-sound-off" class="hidden-screen" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="1" y1="1" x2="23" y2="23"></line><path d="M9 9v6a3 3 0 0 0 5.12 2.12M15 9.34V4l-6.81 6.81"></path><path d="M23 9a10 10 0 0 1-2.74 6.74"></path><path d="M17 17l2 2"></path></svg>
+        </div>
+
+        <!-- MÀN HÌNH BẮT ĐẦU -->
+        <div id="start-screen" class="absolute inset-0 flex flex-col items-center justify-center text-center p-8 z-10 bg-slate-900 overflow-hidden">
+            
+            <!-- BACKGROUND DECORATIONS (CHEMISTRY ICONS) -->
+            <div class="absolute inset-0 w-full h-full pointer-events-none opacity-20">
+                <!-- Atom Icon (Top Left) -->
+                <svg class="absolute top-10 left-10 w-32 h-32 text-blue-400 animate-spin-slow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                    <path d="M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z"/>
+                    <path d="M2.5 10C2.5 10 5.5 18 12 18C18.5 18 21.5 10 21.5 10"/>
+                    <path d="M21.5 14C21.5 14 18.5 6 12 6C5.5 6 2.5 14 2.5 14"/>
+                    <circle cx="12" cy="12" r="2" fill="currentColor"/>
+                </svg>
+                
+                <!-- Erlenmeyer Flask Icon (Bình nón) (Bottom Right) -->
+                <svg class="absolute bottom-10 right-10 w-40 h-40 text-green-400 animate-float" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                    <path d="M10 2V8L5 20H19L14 8V2H10Z"/>
+                    <path d="M10 2H14"/>
+                    <path d="M10 5H14"/>
+                    <!-- Liquid level -->
+                    <path d="M7.5 14H16.5" stroke-dasharray="2 2"/>
+                    <circle cx="9" cy="17" r="1" fill="currentColor" class="animate-pulse"/>
+                    <circle cx="13" cy="18" r="1" fill="currentColor" class="animate-pulse"/>
+                    <circle cx="11" cy="16" r="1" fill="currentColor" class="animate-pulse"/>
+                </svg>
+
+                <!-- Test Tube (Ống nghiệm) (Top Right) -->
+                <svg class="absolute top-20 right-20 w-28 h-28 text-purple-400 animate-float-delayed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="transform: rotate(15deg);">
+                    <path d="M7 3H17"/>
+                    <path d="M8 3V14C8 17.5 10 19 12 19C14 19 16 17.5 16 14V3"/>
+                    <!-- Liquid -->
+                    <path d="M8 10H16"/>
+                    <circle cx="12" cy="14" r="1" fill="currentColor"/>
+                    <circle cx="10" cy="16" r="1" fill="currentColor"/>
+                </svg>
+
+                <!-- Round Bottom Flask (Bình cầu) (Bottom Left) -->
+                <svg class="absolute bottom-20 left-20 w-36 h-36 text-yellow-400 animate-float-delayed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                    <path d="M12 3V11"/>
+                    <path d="M10 3H14"/>
+                    <circle cx="12" cy="16" r="6"/>
+                    <!-- Bubbles inside -->
+                    <circle cx="10" cy="15" r="1" fill="currentColor" class="animate-pulse"/>
+                    <circle cx="14" cy="17" r="1" fill="currentColor" class="animate-pulse"/>
+                </svg>
+            </div>
+
+            <h1 class="text-6xl font-bold mb-2 text-yellow-400 relative z-10">THỬ THÁCH HÓA HỌC</h1>
+            <p class="text-3xl font-bold mb-4 text-slate-300 relative z-10 uppercase tracking-wide">CHỦ ĐỀ: NƯỚC CỨNG</p>
+            
+            <!-- AUTHOR CREDIT (Moved Here) -->
+            <div class="mb-8 text-slate-400 font-semibold tracking-widest uppercase relative z-10 bg-slate-800/50 px-6 py-2 rounded-full border border-slate-700 text-sm backdrop-blur-sm shadow-lg">
+                Giáo viên: Lê Bảo Toàn
+            </div>
+            
+            <div class="flex flex-col gap-4 w-full max-w-md relative z-10">
+                <!-- Chế độ mặc định -->
+                <button id="btn-start-default" class="bg-yellow-500 hover:bg-yellow-400 text-black font-bold py-4 px-8 rounded-2xl text-2xl shadow-lg transition-transform active:scale-95 flex items-center justify-center gap-3">
+                    <span>🧪</span> Chơi bộ câu hỏi Hóa Học
+                </button>
+
+                <!-- Nút AI Generator -->
+                <button id="btn-open-ai-modal" class="btn-ai text-white font-bold py-4 px-8 rounded-2xl text-2xl shadow-lg transition-transform active:scale-95 flex items-center justify-center gap-3 border border-purple-400">
+                    <span>✨</span> Tạo câu hỏi bằng AI
+                </button>
+            </div>
+
+            <!-- CENTRAL INSTRUCTIONS WITH HEAD ICON -->
+            <div class="mt-8 flex items-center justify-center gap-6 relative z-10 bg-slate-900/80 p-6 rounded-3xl border border-slate-700 backdrop-blur-md shadow-2xl animate-float">
+                
+                <!-- Left Instruction -->
+                <div class="text-right">
+                    <div class="text-yellow-400 font-bold text-xs md:text-sm uppercase tracking-wider mb-1">Nghiêng đầu sang trái</div>
+                    <div class="text-white font-bold text-xl md:text-3xl leading-none">CHỌN A <span class="text-2xl">⬅️</span></div>
+                </div>
+
+                <!-- Center Head Icon -->
+                <div class="relative text-slate-300 bg-slate-800 p-3 rounded-full border-2 border-slate-600">
+                    <svg class="w-12 h-12 md:w-16 md:h-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 2a5 5 0 0 0-5 5v2a5 5 0 0 0 10 0V7a5 5 0 0 0-5-5z"></path>
+                        <path d="M20 21v-2a6 6 0 0 0-3-5.197"></path>
+                        <path d="M7 13.803A6 6 0 0 0 4 19v2"></path>
+                        <line x1="12" y1="14" x2="12" y2="21"></line> <!-- Neck line for style -->
+                    </svg>
+                    <!-- Animated Tilt Hints -->
+                    <div class="absolute -top-2 -left-2 w-4 h-4 border-t-2 border-l-2 border-yellow-500 rounded-tl-lg animate-pulse"></div>
+                    <div class="absolute -top-2 -right-2 w-4 h-4 border-t-2 border-r-2 border-yellow-500 rounded-tr-lg animate-pulse"></div>
+                </div>
+
+                <!-- Right Instruction -->
+                <div class="text-left">
+                    <div class="text-yellow-400 font-bold text-xs md:text-sm uppercase tracking-wider mb-1">Nghiêng đầu sang phải</div>
+                    <div class="text-white font-bold text-xl md:text-3xl leading-none"><span class="text-2xl">➡️</span> CHỌN B</div>
+                </div>
+            </div>
+            
+            <p id="loading-msg" class="mt-4 text-slate-500 hidden italic relative z-10">Đang tải camera...</p>
+        </div>
+
+        <!-- AI GENERATOR MODAL -->
+        <div id="ai-modal" class="absolute inset-0 bg-slate-900/95 z-50 flex flex-col items-center justify-center hidden-screen p-8">
+            <h2 class="text-4xl font-bold mb-2 text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-pink-600">✨ AI Question Generator</h2>
+            <p class="text-slate-300 mb-8 text-center max-w-lg">Nhập bất kỳ chủ đề nào bạn muốn (Ví dụ: "Lịch sử Việt Nam", "Toán lớp 1", "Vũ trụ", "Tiếng Anh").</p>
+            
+            <input type="text" id="ai-topic-input" placeholder="Nhập chủ đề vào đây..." class="w-full max-w-lg bg-slate-800 border-2 border-purple-500 rounded-xl px-6 py-4 text-2xl text-white placeholder-slate-500 focus:outline-none focus:border-pink-500 mb-6 text-center">
+            
+            <div class="flex gap-4">
+                <button onclick="closeAIModal()" class="px-6 py-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold">Quay lại</button>
+                <button onclick="generateAIQuestions()" class="btn-ai px-8 py-3 rounded-xl text-white font-bold flex items-center gap-2">
+                    <span id="ai-btn-text">Tạo & Chơi Ngay</span>
+                    <div id="ai-loader" class="loader !w-6 !h-6 !border-2 hidden-screen"></div>
+                </button>
+            </div>
+            <p id="ai-error" class="text-red-400 mt-4 hidden-screen"></p>
+        </div>
+
+        <!-- MÀN HÌNH CHƠI GAME -->
+        <div id="game-screen" class="hidden-screen w-full h-full flex flex-col items-center justify-between py-4">
+            <!-- Header (15%) -->
+            <div class="text-center w-full px-16 h-[18%] flex flex-col justify-center">
+                <div id="progress-text" class="text-xl text-yellow-500 font-bold mb-1">CÂU HỎI 1 / 10</div>
+                <h2 id="question-text" class="text-3xl md:text-4xl font-bold leading-tight line-clamp-3">Loading...</h2>
+            </div>
+
+            <!-- Camera View (52%) -->
+            <div class="h-[52%] flex flex-col items-center justify-center relative w-full">
+                <div id="video-container">
+                    <video id="input_video" playsinline></video>
+                    <canvas id="output_canvas"></canvas>
+                </div>
+                <div id="tilt-indicator" class="absolute top-4 left-1/2 -translate-x-1/2 bg-yellow-500 text-black px-6 py-2 rounded-full font-bold text-lg hidden uppercase tracking-tighter shadow-lg z-20">
+                    Đang chọn...
+                </div>
+            </div>
+
+            <!-- Instructions (4%) -->
+            <div class="h-[4%] flex items-center">
+                <p class="text-slate-400 text-lg font-medium">Nghiêng đầu sang trái hoặc phải để chọn đáp án</p>
+            </div>
+
+            <!-- Answers Footer (26%) -->
+            <div class="w-full h-[26%] flex justify-between px-10 pb-4 gap-6">
+                <div id="answer-left" class="answer-card flex-1 bg-slate-800 rounded-3xl border-4">
+                    <div id="fill-left" class="selection-fill"></div>
+                    <span class="text-2xl md:text-3xl font-bold z-10 text-center px-2 leading-tight">Option A</span>
+                    <div class="absolute top-3 left-4 text-xs font-bold text-slate-500 uppercase z-10">ĐÁP ÁN A</div>
+                </div>
+                <div id="answer-right" class="answer-card flex-1 bg-slate-800 rounded-3xl border-4">
+                    <div id="fill-right" class="selection-fill"></div>
+                    <span class="text-2xl md:text-3xl font-bold z-10 text-center px-2 leading-tight">Option B</span>
+                    <div class="absolute top-3 right-4 text-xs font-bold text-slate-500 uppercase z-10">ĐÁP ÁN B</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- PHẢN HỒI (Correct/Incorrect) -->
+        <div id="feedback-overlay" class="absolute inset-0 bg-slate-900/95 backdrop-blur-sm hidden-screen z-50 flex flex-col items-center justify-center p-8">
+            <div id="feedback-icon" class="text-8xl mb-2">✅</div>
+            <div id="feedback-msg" class="text-6xl font-black mb-4">CHÍNH XÁC!</div>
+            
+            <div class="flex gap-4 mt-4 items-center">
+                <div class="text-xl text-slate-400 uppercase tracking-widest">Tiếp theo trong <span id="countdown-num" class="text-yellow-500 font-bold text-3xl">3</span>s</div>
+            </div>
+
+            <!-- AI Explanation Area -->
+            <div class="mt-8 w-full max-w-3xl">
+                <button id="btn-explain" onclick="explainCurrentAnswer()" class="mx-auto btn-ai text-white px-6 py-3 rounded-full font-bold flex items-center gap-2 shadow-lg hover:shadow-purple-500/50">
+                    <span>✨</span> Giải thích tại sao?
+                </button>
+                
+                <div id="explanation-box" class="hidden mt-4 bg-slate-800 border border-purple-500/30 rounded-2xl p-6 text-left shadow-2xl">
+                     <div class="flex items-center gap-2 mb-2 text-purple-400 font-bold text-sm uppercase tracking-wider">
+                        <span>✨</span> Gemini AI giải thích
+                    </div>
+                    <div id="explanation-content" class="text-lg text-slate-200 markdown-body">
+                        <!-- Content from API will go here -->
+                        <div class="flex items-center justify-center py-4">
+                             <div class="loader !w-8 !h-8"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Pause countdown button -->
+            <button onclick="togglePauseCountdown()" id="btn-pause" class="mt-8 text-slate-500 hover:text-white underline text-sm">Tạm dừng đếm ngược</button>
+        </div>
+
+        <!-- MÀN HÌNH KẾT QUẢ -->
+        <div id="result-screen" class="absolute inset-0 flex flex-col items-center justify-center text-center hidden-screen bg-slate-900">
+            <h2 class="text-6xl font-bold mb-6">KẾT QUẢ</h2>
+            <div class="text-[10rem] font-black text-yellow-500 leading-none mb-8" id="final-score">8 / 10</div>
+            <div id="result-message" class="text-2xl mb-12 text-slate-300 px-8">Tuyệt vời! Bạn đã hoàn thành thử thách.</div>
+            <div class="flex gap-4">
+                 <button onclick="location.reload()" class="bg-slate-700 text-white font-bold py-4 px-8 rounded-full text-xl hover:bg-slate-600 transition-colors">
+                    Màn hình chính
+                </button>
+                <button onclick="resetGame(currentQuestions)" class="bg-white text-black font-bold py-4 px-8 rounded-full text-xl hover:bg-yellow-400 transition-colors shadow-xl">
+                    Chơi lại bộ này
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // --- CONFIGURATION ---
+        const apiKey = ""; // API Key is injected by environment
+        let isCameraReady = false;
+        
+        // --- DATA ---
+        // Bộ câu hỏi mặc định (Hóa học)
+        const defaultQuestions = [
+            { 
+                q: "Câu 1: Nước cứng là nước có chứa nhiều ion nào sau đây?", 
+                a1: "Na⁺, K⁺", 
+                a2: "Ca²⁺, Mg²⁺", 
+                correct: 2 
+            },
+            { 
+                q: "Câu 2: Trong nước cứng vĩnh cửu có chứa anion là:", 
+                a1: "Chloride, Sulfate", 
+                a2: "Hydrogencarbonate", 
+                correct: 1 
+            },
+            { 
+                q: "Câu 3: Nước cứng tạm thời là nước có chứa chủ yếu:", 
+                a1: "CaSO₄, MgCl₂", 
+                a2: "Ca(HCO₃)₂, Mg(HCO₃)₂", 
+                correct: 2 
+            },
+            { 
+                q: "Câu 4: Tác hại của nước cứng trong sinh hoạt là:", 
+                a1: "Làm xà phòng ít ra bọt", 
+                a2: "Tăng khả năng tẩy rửa", 
+                correct: 1 
+            },
+            { 
+                q: "Câu 5: Để loại cặn trong ấm đun nước do nước cứng gây ra có thể dùng:", 
+                a1: "Muối ăn", 
+                a2: "Giấm ăn", 
+                correct: 2 
+            },
+            { 
+                q: "Câu 6: Biện pháp đơn giản để làm mềm nước cứng tạm thời là:", 
+                a1: "Đun sôi nước", 
+                a2: "Lọc qua cát", 
+                correct: 1 
+            },
+            { 
+                q: "Câu 7: Khi đun sôi nước cứng tạm thời, chất kết tủa tạo thành là:", 
+                a1: "CaCl₂, MgSO₄", 
+                a2: "CaCO₃, MgCO₃", 
+                correct: 2 
+            },
+            { 
+                q: "Câu 8: Để làm mềm nước cứng toàn phần, người ta thường dùng:", 
+                a1: "Na₂CO₃", 
+                a2: "NaCl", 
+                correct: 1 
+            },
+            { 
+                q: "Câu 9: Phương pháp trao đổi ion làm mềm nước cứng dựa trên việc:", 
+                a1: "Thay thế Ca²⁺, Mg²⁺ bằng Na⁺/H⁺", 
+                a2: "Tạo kết tủa không tan", 
+                correct: 1 
+            },
+            { 
+                q: "Câu 10: Mẫu nước chứa CaCl₂, MgSO₄, Ca(HCO₃)₂ thuộc loại nước cứng:", 
+                a1: "Vĩnh cửu", 
+                a2: "Toàn phần", 
+                correct: 2 
+            }
+        ];
+        
+        // --- AUDIO CONTROLLER (Web Audio API) ---
+        class AudioController {
+            constructor() {
+                this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                this.bgMusic = document.getElementById('bg-music');
+                this.isMuted = false;
+                this.bgMusic.volume = 0.4;
+            }
+
+            init() {
+                // Resume audio context if suspended (browser policy)
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+                // Try playing background music
+                if (!this.isMuted) {
+                    this.bgMusic.play().catch(e => console.log("BG Music Auto-play blocked:", e));
+                }
+            }
+
+            // Synthesize "Correct" Sound (Ding!)
+            playCorrect() {
+                if (this.isMuted) return;
+                
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                // Sound properties
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(600, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(1200, this.ctx.currentTime + 0.1);
+                
+                gain.gain.setValueAtTime(0.3, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.5);
+
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.5);
+            }
+
+            // Synthesize "Wrong" Sound (Buzz!)
+            playWrong() {
+                if (this.isMuted) return;
+                
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                // Sound properties
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, this.ctx.currentTime);
+                osc.frequency.linearRampToValueAtTime(100, this.ctx.currentTime + 0.3);
+                
+                gain.gain.setValueAtTime(0.3, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.3);
+
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.3);
+            }
+            
+            toggleMute() {
+                this.isMuted = !this.isMuted;
+                if (this.isMuted) {
+                    this.bgMusic.pause();
+                } else {
+                    if (this.ctx.state === 'suspended') this.ctx.resume();
+                    this.bgMusic.play();
+                }
+                return this.isMuted;
+            }
+        }
+
+        const audioCtrl = new AudioController();
+
+        // --- GAME VARIABLES ---
+        let currentQuestions = [...defaultQuestions];
+        let currentIdx = 0;
+        let score = 0;
+        let isInputLocked = true;
+        let gameState = 'START';
+        let holdTimer = 0;
+        let selectedSide = null;
+        let countdownTimer = null;
+        let isCountdownPaused = false;
+        
+        const HOLD_DURATION = 1000; 
+        const TILT_THRESHOLD = 12;
+
+        const videoElement = document.getElementById('input_video');
+        const canvasElement = document.getElementById('output_canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+
+        const faceMesh = new FaceMesh({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+        });
+
+        faceMesh.setOptions({
+            maxNumFaces: 1,
+            refineLandmarks: true,
+            minDetectionConfidence: 0.6,
+            minTrackingConfidence: 0.6
+        });
+
+        faceMesh.onResults(onResults);
+
+        function toggleMute() {
+            const isMuted = audioCtrl.toggleMute();
+            document.getElementById('icon-sound-on').classList.toggle('hidden-screen', isMuted);
+            document.getElementById('icon-sound-off').classList.toggle('hidden-screen', !isMuted);
+        }
+
+        function onResults(results) {
+            if (canvasElement.width !== videoElement.videoWidth) {
+                canvasElement.width = videoElement.videoWidth;
+                canvasElement.height = videoElement.videoHeight;
+            }
+
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            
+            // Draw video (mirrored done by CSS, we just draw normal)
+            // canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height); 
+            // We don't draw image to keep transparent background for video element below to show? 
+            // Actually our CSS has video behind canvas. Canvas is transparent.
+
+            if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
+                const landmarks = results.multiFaceLandmarks[0];
+                const leftEye = landmarks[133];
+                const rightEye = landmarks[362];
+
+                // Calculate tilt
+                const dy = rightEye.y - leftEye.y;
+                const dx = rightEye.x - leftEye.x;
+                const rollAngle = Math.atan2(dy, dx) * (180 / Math.PI);
+
+                if (!isInputLocked && gameState === 'PLAYING') {
+                    handleHeadTilt(rollAngle);
+                }
+
+                // Draw Eye Helpers
+                canvasCtx.fillStyle = "rgba(168, 85, 247, 0.7)"; // Purple for AI vibe
+                canvasCtx.beginPath();
+                canvasCtx.arc(leftEye.x * canvasElement.width, leftEye.y * canvasElement.height, 6, 0, 2 * Math.PI);
+                canvasCtx.arc(rightEye.x * canvasElement.width, rightEye.y * canvasElement.height, 6, 0, 2 * Math.PI);
+                canvasCtx.fill();
+            } else {
+                resetSelection();
+            }
+            canvasCtx.restore();
+        }
+
+        function handleHeadTilt(angle) {
+            let currentSelection = null;
+            if (angle > TILT_THRESHOLD) {
+                currentSelection = 'LEFT';
+            } else if (angle < -TILT_THRESHOLD) {
+                currentSelection = 'RIGHT';
+            }
+
+            if (currentSelection && currentSelection === selectedSide) {
+                holdTimer += 40; 
+                updateUISelection(currentSelection, (holdTimer / HOLD_DURATION) * 100);
+                
+                if (holdTimer >= HOLD_DURATION) {
+                    confirmChoice(currentSelection);
+                }
+            } else if (currentSelection) {
+                selectedSide = currentSelection;
+                holdTimer = 0;
+                updateUISelection(currentSelection, 0);
+            } else {
+                resetSelection();
+            }
+        }
+
+        function updateUISelection(side, percent) {
+            document.getElementById('answer-left').classList.toggle('active', side === 'LEFT');
+            document.getElementById('answer-right').classList.toggle('active', side === 'RIGHT');
+            document.getElementById('tilt-indicator').classList.remove('hidden');
+            
+            const fillLeft = document.getElementById('fill-left');
+            const fillRight = document.getElementById('fill-right');
+            
+            if (side === 'LEFT') {
+                fillLeft.style.width = percent + '%';
+                fillRight.style.width = '0%';
+            } else {
+                fillRight.style.width = percent + '%';
+                fillLeft.style.width = '0%';
+            }
+        }
+
+        function resetSelection() {
+            selectedSide = null;
+            holdTimer = 0;
+            document.getElementById('answer-left').classList.remove('active');
+            document.getElementById('answer-right').classList.remove('active');
+            document.getElementById('fill-left').style.width = '0%';
+            document.getElementById('fill-right').style.width = '0%';
+            document.getElementById('tilt-indicator').classList.add('hidden');
+        }
+
+        // --- GAME LOGIC ---
+
+        function initCamera() {
+            return new Promise((resolve, reject) => {
+                const camera = new Camera(videoElement, {
+                    onFrame: async () => {
+                        await faceMesh.send({image: videoElement});
+                    },
+                    width: 640,
+                    height: 480
+                });
+                camera.start().then(() => {
+                    isCameraReady = true;
+                    resolve();
+                }).catch(reject);
+            });
+        }
+
+        // Button Listeners
+        document.getElementById('btn-start-default').addEventListener('click', async () => {
+            await handleStartGame(defaultQuestions);
+        });
+
+        document.getElementById('btn-open-ai-modal').addEventListener('click', () => {
+            document.getElementById('start-screen').classList.add('hidden-screen');
+            document.getElementById('ai-modal').classList.remove('hidden-screen');
+        });
+
+        async function handleStartGame(questionsData) {
+            // Unlock Audio First Interaction
+            audioCtrl.init();
+
+            document.getElementById('btn-start-default').disabled = true;
+            document.getElementById('btn-open-ai-modal').disabled = true;
+            document.getElementById('loading-msg').classList.remove('hidden');
+
+            if (!isCameraReady) {
+                try {
+                    await initCamera();
+                } catch (e) {
+                    alert("Không thể mở camera. Vui lòng cấp quyền.");
+                    location.reload();
+                    return;
+                }
+            }
+
+            resetGame(questionsData);
+        }
+
+        function resetGame(questionsData) {
+            currentQuestions = questionsData;
+            currentIdx = 0;
+            score = 0;
+            
+            document.getElementById('start-screen').classList.add('hidden-screen');
+            document.getElementById('ai-modal').classList.add('hidden-screen');
+            document.getElementById('result-screen').classList.add('hidden-screen');
+            document.getElementById('game-screen').classList.remove('hidden-screen');
+            
+            gameState = 'PLAYING';
+            // Ensure music is playing if restarted
+            if (!audioCtrl.isMuted && audioCtrl.bgMusic.paused) audioCtrl.bgMusic.play();
+            
+            loadQuestion();
+        }
+
+        function loadQuestion() {
+            const q = currentQuestions[currentIdx];
+            document.getElementById('progress-text').innerText = `CÂU HỎI ${currentIdx + 1} / ${currentQuestions.length}`;
+            document.getElementById('question-text').innerText = q.q;
+            
+            const leftCard = document.getElementById('answer-left');
+            const rightCard = document.getElementById('answer-right');
+            
+            leftCard.querySelector('span').innerText = q.a1;
+            rightCard.querySelector('span').innerText = q.a2;
+            
+            // Reset styles
+            leftCard.className = "answer-card flex-1 bg-slate-800 rounded-3xl border-4";
+            rightCard.className = "answer-card flex-1 bg-slate-800 rounded-3xl border-4";
+            
+            isInputLocked = false;
+            resetSelection();
+        }
+
+        function confirmChoice(side) {
+            if (isInputLocked) return;
+            isInputLocked = true;
+            
+            const q = currentQuestions[currentIdx];
+            const chosenIdx = (side === 'LEFT') ? 1 : 2;
+            const isCorrect = (chosenIdx === q.correct);
+            
+            if (isCorrect) score++;
+
+            const correctCard = (q.correct === 1) ? document.getElementById('answer-left') : document.getElementById('answer-right');
+            const chosenCard = (side === 'LEFT') ? document.getElementById('answer-left') : document.getElementById('answer-right');
+            
+            if (isCorrect) {
+                chosenCard.classList.add('correct');
+                audioCtrl.playCorrect();
+            } else {
+                chosenCard.classList.add('incorrect');
+                correctCard.classList.add('correct');
+                audioCtrl.playWrong();
+            }
+            
+            setTimeout(() => showFeedback(isCorrect), 600);
+        }
+
+        function showFeedback(isCorrect) {
+            gameState = 'FEEDBACK';
+            const overlay = document.getElementById('feedback-overlay');
+            overlay.classList.remove('hidden-screen');
+            
+            // Reset AI explanation area
+            document.getElementById('btn-explain').classList.remove('hidden-screen');
+            document.getElementById('explanation-box').classList.add('hidden');
+            document.getElementById('explanation-content').innerHTML = '<div class="flex items-center justify-center py-4"><div class="loader !w-8 !h-8"></div></div>';
+            
+            const icon = document.getElementById('feedback-icon');
+            const msg = document.getElementById('feedback-msg');
+            
+            if (isCorrect) {
+                icon.innerText = "✅";
+                msg.innerText = "CHÍNH XÁC!";
+                msg.className = "text-6xl md:text-8xl font-black mb-6 text-green-400";
+            } else {
+                icon.innerText = "❌";
+                msg.innerText = "CHƯA ĐÚNG!";
+                msg.className = "text-6xl md:text-8xl font-black mb-6 text-red-400";
+            }
+
+            startCountdown();
+        }
+
+        function startCountdown() {
+            let countdown = 3;
+            const countEl = document.getElementById('countdown-num');
+            countEl.innerText = countdown;
+            
+            // Clear existing timer if any
+            if (countdownTimer) clearInterval(countdownTimer);
+            isCountdownPaused = false;
+            document.getElementById('btn-pause').innerText = "Tạm dừng đếm ngược";
+
+            countdownTimer = setInterval(() => {
+                if (isCountdownPaused) return; // Pause logic
+
+                countdown--;
+                if (countdown <= 0) {
+                    clearInterval(countdownTimer);
+                    document.getElementById('feedback-overlay').classList.add('hidden-screen');
+                    nextQuestion();
+                } else {
+                    countEl.innerText = countdown;
+                }
+            }, 1000);
+        }
+
+        function togglePauseCountdown() {
+            isCountdownPaused = !isCountdownPaused;
+            const btn = document.getElementById('btn-pause');
+            if (isCountdownPaused) {
+                btn.innerText = "Tiếp tục đếm ngược";
+            } else {
+                btn.innerText = "Tạm dừng đếm ngược";
+            }
+        }
+
+        function nextQuestion() {
+            currentIdx++;
+            if (currentIdx < currentQuestions.length) {
+                gameState = 'PLAYING';
+                loadQuestion();
+            } else {
+                endGame();
+            }
+        }
+
+        function endGame() {
+            gameState = 'END';
+            audioCtrl.bgMusic.pause(); 
+            document.getElementById('game-screen').classList.add('hidden-screen');
+            document.getElementById('result-screen').classList.remove('hidden-screen');
+            document.getElementById('final-score').innerText = `${score} / ${currentQuestions.length}`;
+            
+            const msgEl = document.getElementById('result-message');
+            if (score === currentQuestions.length) msgEl.innerText = "Tuyệt đỉnh! Kiến thức quá tốt!";
+            else if (score >= 7) msgEl.innerText = "Rất tốt! Bạn nắm kiến thức rất chắc chắn.";
+            else msgEl.innerText = "Hãy ôn lại kiến thức thêm nhé!";
+        }
+
+        // --- AI FUNCTIONS ---
+
+        function closeAIModal() {
+            document.getElementById('ai-modal').classList.add('hidden-screen');
+            document.getElementById('start-screen').classList.remove('hidden-screen');
+        }
+
+        async function generateAIQuestions() {
+            const topic = document.getElementById('ai-topic-input').value.trim();
+            if (!topic) {
+                alert("Vui lòng nhập chủ đề!");
+                return;
+            }
+
+            const btnText = document.getElementById('ai-btn-text');
+            const loader = document.getElementById('ai-loader');
+            const errorMsg = document.getElementById('ai-error');
+
+            btnText.classList.add('hidden-screen');
+            loader.classList.remove('hidden-screen');
+            errorMsg.classList.add('hidden-screen');
+            
+            try {
+                // Call Gemini API - Updated Prompt for Grade 12/Practical Science context
+                const prompt = `Đóng vai giáo viên Hóa học lớp 12. Hãy tạo 5 câu hỏi trắc nghiệm tiếng Việt về chủ đề "${topic}". 
+                Yêu cầu:
+                1. Câu hỏi phải đảm bảo tính khoa học, chính xác và phù hợp với trình độ học sinh trung học phổ thông (lớp 12).
+                2. Ưu tiên các câu hỏi mang tính thực tiễn, ứng dụng trong đời sống hoặc công nghiệp (tương tự như các câu hỏi về nước cứng, ăn mòn kim loại, polime...).
+                3. Định dạng JSON bắt buộc: [{ "q": "Nội dung câu hỏi", "a1": "Đáp án A", "a2": "Đáp án B", "correct": 1 hoặc 2 }]. 
+                Lưu ý: "correct": 1 nghĩa là a1 đúng, "correct": 2 nghĩa là a2 đúng. Chỉ trả về JSON thuần, không markdown.`;
+
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: prompt }] }]
+                    })
+                });
+
+                const data = await response.json();
+                let text = data.candidates[0].content.parts[0].text;
+                
+                // Clean markdown if present
+                text = text.replace(/```json/g, '').replace(/```/g, '').trim();
+                
+                const newQuestions = JSON.parse(text);
+                
+                if (Array.isArray(newQuestions) && newQuestions.length > 0) {
+                    await handleStartGame(newQuestions);
+                } else {
+                    throw new Error("Không tìm thấy câu hỏi hợp lệ.");
+                }
+
+            } catch (err) {
+                console.error(err);
+                errorMsg.innerText = "Lỗi khi tạo câu hỏi. Thử lại nhé!";
+                errorMsg.classList.remove('hidden-screen');
+            } finally {
+                btnText.classList.remove('hidden-screen');
+                loader.classList.add('hidden-screen');
+            }
+        }
+
+        async function explainCurrentAnswer() {
+            const q = currentQuestions[currentIdx];
+            const correctText = q.correct === 1 ? q.a1 : q.a2;
+            const wrongText = q.correct === 1 ? q.a2 : q.a1;
+            
+            // UI Update
+            isCountdownPaused = true; // Auto pause when asking AI
+            document.getElementById('btn-pause').innerText = "Tiếp tục đếm ngược";
+            document.getElementById('btn-explain').classList.add('hidden-screen');
+            document.getElementById('explanation-box').classList.remove('hidden');
+
+            try {
+                const prompt = `Giải thích ngắn gọn (dưới 50 từ) tại sao đáp án "${correctText}" là đúng cho câu hỏi "${q.q}". Giải thích vui vẻ, dễ hiểu cho học sinh.`;
+
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: prompt }] }]
+                    })
+                });
+
+                const data = await response.json();
+                const explanation = data.candidates[0].content.parts[0].text;
+                
+                // Render Markdown
+                document.getElementById('explanation-content').innerHTML = marked.parse(explanation);
+
+            } catch (err) {
+                document.getElementById('explanation-content').innerText = "Xin lỗi, AI đang bận nên chưa giải thích được.";
+            }
+        }
+
+    </script>
+</body>
+</html>
